@@ -230,7 +230,9 @@ def read_exif_datetimes(file_bytes: bytes):
     created = modified = None
     try:
         with Image.open(io.BytesIO(file_bytes)) as im:
-            exif = getattr(im, "_getexif", lambda: None)() or {}
+            # Public API: IFD0 plus the Exif sub-IFD (DateTimeOriginal lives there).
+            ifd0 = im.getexif()
+            exif = {**ifd0, **ifd0.get_ifd(ExifTags.IFD.Exif)}
             if exif:
                 tags = {ExifTags.TAGS.get(k, k): v for k, v in exif.items()}
                 dt_original = tags.get("DateTimeOriginal") or tags.get("CreateDate")
