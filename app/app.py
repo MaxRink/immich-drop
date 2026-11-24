@@ -99,14 +99,14 @@ def db_init() -> None:
         CREATE TABLE IF NOT EXISTS upload_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             token TEXT,
-            uploadedat TEXT DEFAULT CURRENT_TIMESTAMP,
+            uploaded_at TEXT DEFAULT CURRENT_TIMESTAMP,
             ip TEXT,
-            useragent TEXT,
+            user_agent TEXT,
             fingerprint TEXT,
             filename TEXT,
             size INTEGER,
             checksum TEXT,
-            immichassetid TEXT
+            immich_asset_id TEXT
         );
         """
     )
