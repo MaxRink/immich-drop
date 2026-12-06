@@ -13,8 +13,10 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import base64
 import hashlib
 import os
+import secrets
 import sqlite3
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -428,6 +430,9 @@ async def api_config() -> dict:
         "public_upload_page_enabled": SETTINGS.public_upload_page_enabled,
         "chunked_uploads_enabled": SETTINGS.chunked_uploads_enabled,
         "chunk_size_mb": SETTINGS.chunk_size_mb,
+        "oauth_enabled": SETTINGS.immich_oauth_enabled,
+        "oauth_button_text": SETTINGS.immich_oauth_button_text,
+        "password_login_enabled": SETTINGS.password_login_enabled,
     }
 
 @app.websocket("/ws")
@@ -1082,6 +1087,8 @@ async def api_album_reset() -> dict:
 @app.post("/api/login")
 async def api_login(request: Request) -> JSONResponse:
     """Authenticate against Immich using email/password; store token in session."""
+    if not SETTINGS.password_login_enabled:
+        return JSONResponse({"error": "password_login_disabled"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -1099,11 +1106,18 @@ async def api_login(request: Request) -> JSONResponse:
         logger.warning("Auth rejected: %s - %s", r.status_code, r.text)
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     data = r.json() if r.content else {}
+    if not _store_login(request, data):
+        return JSONResponse({"error": "invalid_response"}, status_code=502)
+    return JSONResponse({"ok": True, **{k: data.get(k) for k in ("userEmail","userId","name","isAdmin")}})
+
+
+def _store_login(request: Request, data: dict) -> bool:
+    """Keep the Immich login response (password or OAuth) in the cookie session."""
     token = data.get("accessToken")
     if not token:
         logger.warning("Auth response missing accessToken")
-        return JSONResponse({"error": "invalid_response"}, status_code=502)
-    # Store only token and basic info in cookie session
+        return False
+    request.session.clear()
     request.session.update({
         "accessToken": token,
         "userEmail": data.get("userEmail"),
@@ -1112,7 +1126,67 @@ async def api_login(request: Request) -> JSONResponse:
         "isAdmin": data.get("isAdmin", False),
     })
     logger.info("User %s logged in", data.get("userEmail"))
-    return JSONResponse({"ok": True, **{k: data.get(k) for k in ("userEmail","userId","name","isAdmin")}})
+    return True
+
+
+# ---------- SSO through Immich's own OAuth (Immich stays the only OIDC client) ----------
+
+def _oauth_redirect_uri(request: Request) -> str:
+    base = SETTINGS.public_base_url.rstrip("/") or str(request.base_url).rstrip("/")
+    return f"{base}/oauth/callback"
+
+
+@app.get("/oauth/start")
+async def oauth_start(request: Request) -> Response:
+    """Start an OAuth login through Immich (PKCE + state kept in the session)."""
+    if not SETTINGS.immich_oauth_enabled:
+        return JSONResponse({"error": "oauth_disabled"}, status_code=404)
+    state = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    try:
+        r = await asyncio.to_thread(
+            requests.post,
+            f"{SETTINGS.normalized_base_url}/oauth/authorize",
+            json={"redirectUri": _oauth_redirect_uri(request), "state": state, "codeChallenge": challenge},
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        url = r.json().get("url") if r.status_code in (200, 201) else None
+    except Exception as e:
+        logger.warning("OAuth authorize request failed: %s", e)
+        url = None
+    if not url:
+        return RedirectResponse(url="/login?error=sso_unavailable", status_code=303)
+    request.session["oauthFlow"] = {"state": state, "verifier": verifier}
+    return RedirectResponse(url=url, status_code=302)
+
+
+@app.get("/oauth/callback")
+async def oauth_callback(request: Request) -> RedirectResponse:
+    """Finish the OAuth login: Immich exchanges the code and returns its login response."""
+    flow = request.session.pop("oauthFlow", None) or {}
+    state = request.query_params.get("state") or ""
+    if not SETTINGS.immich_oauth_enabled or not flow.get("state") or not secrets.compare_digest(state.encode(), flow["state"].encode()):
+        return RedirectResponse(url="/login?error=sso_state", status_code=303)
+    if request.query_params.get("error") or not request.query_params.get("code"):
+        return RedirectResponse(url="/login?error=sso_denied", status_code=303)
+    callback_url = f"{_oauth_redirect_uri(request)}?{request.url.query}"
+    try:
+        r = await asyncio.to_thread(
+            requests.post,
+            f"{SETTINGS.normalized_base_url}/oauth/callback",
+            json={"url": callback_url, "state": flow["state"], "codeVerifier": flow["verifier"]},
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+    except Exception as e:
+        logger.warning("OAuth callback request failed: %s", e)
+        return RedirectResponse(url="/login?error=sso_unavailable", status_code=303)
+    if r.status_code not in (200, 201) or not _store_login(request, r.json() if r.content else {}):
+        logger.warning("OAuth login rejected by Immich: %s", r.status_code)
+        return RedirectResponse(url="/login?error=sso_rejected", status_code=303)
+    return RedirectResponse(url="/menu", status_code=303)
 
 @app.post("/api/logout")
 async def api_logout(request: Request) -> dict:

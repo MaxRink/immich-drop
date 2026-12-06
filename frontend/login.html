@@ -32,6 +32,7 @@
     <div class="max-w-md">
     <h2 class="text-lg font-medium mb-2">Enter your credentials</h2>
     <div id="msg" class="hidden mb-3 rounded-lg border p-2 text-sm"></div>
+    <a id="btnSso" href="/oauth/start" class="hidden mb-4 block w-full rounded-xl bg-black text-white px-4 py-2 text-center dark:bg-white dark:text-black">Log in with SSO</a>
     <form id="loginForm" class="space-y-3">
       <div>
         <label class="block text-sm mb-1">Email</label>
@@ -69,6 +70,22 @@
         setTimeout(()=>{ location.href = '/menu'; }, 500);
       }catch(err){ show('err', String(err)); }
     };
+    const ssoErrors = {
+      sso_unavailable: 'SSO is not available right now.',
+      sso_state: 'The SSO login expired. Please try again.',
+      sso_denied: 'The SSO login was cancelled.',
+      sso_rejected: 'Immich did not accept the SSO login.',
+    };
+    const err = new URLSearchParams(location.search).get('error');
+    if (err) show('err', ssoErrors[err] || 'Login failed');
+    fetch('/api/config').then(r => r.json()).then(cfg => {
+      const sso = document.getElementById('btnSso');
+      if (cfg.oauth_enabled) {
+        sso.textContent = cfg.oauth_button_text || 'Log in with SSO';
+        sso.classList.remove('hidden');
+      }
+      if (cfg.password_login_enabled === false) form.classList.add('hidden');
+    }).catch(() => {});
     // header.js wires theme + ping and provides consistent banner behavior
   </script>
 </body>
