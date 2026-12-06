@@ -261,6 +261,11 @@ You can keep a checked‑in `/.env.example` with the keys above for onboarding.
 
 ## Security notes
 
+- SSO login (optional, `IMMICH_OAUTH_ENABLED=true`): the login page shows a button (`IMMICH_OAUTH_BUTTON_TEXT`) that
+  signs you in through Immich's own OAuth endpoints (`POST /api/oauth/authorize` and `/api/oauth/callback`, with PKCE
+  and a state check). Users whose Immich account has no password (OIDC only) can use it. Add
+  `<PUBLIC_BASE_URL>/oauth/callback` to the redirect URIs of Immich's OAuth client at your identity provider.
+  `PASSWORD_LOGIN_ENABLED=false` hides the email/password form once SSO works.
 - The menu and invite creation are behind login. Logout clears the session.  
 - Invite links are public by URL; share only with intended recipients.  
 - The default uploader page at `/` is disabled unless `PUBLIC_UPLOAD_PAGE_ENABLED=true`.  

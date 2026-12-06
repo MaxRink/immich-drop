@@ -24,6 +24,9 @@ class Settings:
     log_level: str = "INFO"
     chunked_uploads_enabled: bool = False
     chunk_size_mb: int = 95
+    immich_oauth_enabled: bool = False
+    immich_oauth_button_text: str = "Log in with SSO"
+    password_login_enabled: bool = True
 
     @property
     def normalized_base_url(self) -> str:
@@ -70,4 +73,7 @@ def load_settings() -> Settings:
         log_level=log_level,
         chunked_uploads_enabled=chunked_uploads_enabled,
         chunk_size_mb=chunk_size_mb,
+        immich_oauth_enabled=as_bool(os.getenv("IMMICH_OAUTH_ENABLED", "false"), False),
+        immich_oauth_button_text=os.getenv("IMMICH_OAUTH_BUTTON_TEXT", "Log in with SSO"),
+        password_login_enabled=as_bool(os.getenv("PASSWORD_LOGIN_ENABLED", "true"), True),
     )
