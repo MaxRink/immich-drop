@@ -1145,7 +1145,8 @@ async def oauth_start(request: Request) -> Response:
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     try:
-        r = requests.post(
+        r = await asyncio.to_thread(
+            requests.post,
             f"{SETTINGS.normalized_base_url}/oauth/authorize",
             json={"redirectUri": _oauth_redirect_uri(request), "state": state, "codeChallenge": challenge},
             headers={"Accept": "application/json"},
@@ -1166,13 +1167,14 @@ async def oauth_callback(request: Request) -> RedirectResponse:
     """Finish the OAuth login: Immich exchanges the code and returns its login response."""
     flow = request.session.pop("oauthFlow", None) or {}
     state = request.query_params.get("state") or ""
-    if not SETTINGS.immich_oauth_enabled or not flow.get("state") or not secrets.compare_digest(state, flow["state"]):
+    if not SETTINGS.immich_oauth_enabled or not flow.get("state") or not secrets.compare_digest(state.encode(), flow["state"].encode()):
         return RedirectResponse(url="/login?error=sso_state", status_code=303)
     if request.query_params.get("error") or not request.query_params.get("code"):
         return RedirectResponse(url="/login?error=sso_denied", status_code=303)
     callback_url = f"{_oauth_redirect_uri(request)}?{request.url.query}"
     try:
-        r = requests.post(
+        r = await asyncio.to_thread(
+            requests.post,
             f"{SETTINGS.normalized_base_url}/oauth/callback",
             json={"url": callback_url, "state": flow["state"], "codeVerifier": flow["verifier"]},
             headers={"Accept": "application/json"},

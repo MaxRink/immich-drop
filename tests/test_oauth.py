@@ -76,6 +76,13 @@ def test_disabled_by_default_is_404(monkeypatch):
     assert TestClient(drop.app).get("/oauth/start", follow_redirects=False).status_code == 404
 
 
+def test_non_ascii_state_is_refused(monkeypatch):
+    calls, client = [], TestClient(drop.app)
+    start(client, calls, monkeypatch)
+    r = client.get("/oauth/callback?code=c&state=%C3%A9", follow_redirects=False)
+    assert r.headers["location"] == "/login?error=sso_state"
+
+
 def test_callback_without_flow_is_refused():
     r = TestClient(drop.app).get("/oauth/callback?code=c&state=x", follow_redirects=False)
     assert r.headers["location"] == "/login?error=sso_state"
